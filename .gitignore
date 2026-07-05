@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+scan_results.json
+custom_remix_services.json
+.github/

@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+    <!-- Define product details -->
+    <Product Id="*" 
+             Name="Dupalicious" 
+             Language="1033" 
+             Version="1.0.0" 
+             Manufacturer="DJ Doollee" 
+             UpgradeCode="9bc3ea5b-6f8d-4a18-be42-f8319f6a7d5c">
+        
+        <Package InstallerVersion="200" 
+                 Compressed="yes" 
+                 InstallScope="perMachine" />
+
+        <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+        <MediaTemplate EmbedCab="yes" />
+
+        <!-- Directory Structure -->
+        <Directory Id="TARGETDIR" Name="SourceDir">
+            <Directory Id="ProgramFilesFolder">
+                <Directory Id="INSTALLFOLDER" Name="Dupalicious" />
+            </Directory>
+            <Directory Id="ProgramMenuFolder">
+                <Directory Id="ApplicationProgramsFolder" Name="Dupalicious" />
+            </Directory>
+            <Directory Id="DesktopFolder" Name="Desktop" />
+        </Directory>
+
+        <!-- Shortcuts Component -->
+        <DirectoryRef Id="ApplicationProgramsFolder">
+            <Component Id="ApplicationShortcut" Guid="8d04a622-c35f-402a-92ea-e916a40a5a5d">
+                <Shortcut Id="ApplicationStartMenuShortcut" 
+                          Name="Dupalicious" 
+                          Description="Find duplicate folders and clean up DJ library clutter."
+                          Target="[INSTALLFOLDER]Dupalicious.exe"
+                          WorkingDirectory="INSTALLFOLDER" />
+                <RemoveFolder Id="CleanUpShortcuts" On="uninstall" />
+                <RegistryValue Root="HKCU" 
+                               Key="Software\DJDoollee\Dupalicious" 
+                               Name="installed" 
+                               Type="integer" 
+                               Value="1" 
+                               KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <DirectoryRef Id="DesktopFolder">
+            <Component Id="ApplicationShortcutDesktop" Guid="d613e51a-7b3b-488f-a2e6-df06a5b9e075">
+                <Shortcut Id="ApplicationDesktopShortcut" 
+                          Name="Dupalicious" 
+                          Description="Find duplicate folders and clean up DJ library clutter."
+                          Target="[INSTALLFOLDER]Dupalicious.exe"
+                          WorkingDirectory="INSTALLFOLDER" />
+                <RegistryValue Root="HKCU" 
+                               Key="Software\DJDoollee\Dupalicious" 
+                               Name="desktop_installed" 
+                               Type="integer" 
+                               Value="1" 
+                               KeyPath="yes" />
+            </Component>
+        </DirectoryRef>
+
+        <!-- Features to Install -->
+        <Feature Id="ProductFeature" Title="Dupalicious" Level="1">
+            <!-- Reference the generated heat.exe files component group -->
+            <ComponentGroupRef Id="DupaliciousFiles" />
+            <ComponentRef Id="ApplicationShortcut" />
+            <ComponentRef Id="ApplicationShortcutDesktop" />
+        </Feature>
+
+        <!-- Standard WiX UI (adds Next, Install, Finish dialogs) -->
+        <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+        <UIRef Id="WixUI_InstallDir" />
+    </Product>
+</Wix>

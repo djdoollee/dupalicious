@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dupalicious — DJ Music Library Duplicate Finder</title>
+    <meta name="description" content="Find and review duplicate folders in your DJ music library">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css?v={{ cache_bust }}">
+</head>
+<body>
+    <!-- Header -->
+    <header class="header">
+        <div class="header-left" style="display: flex; gap: 24px; align-items: center; flex-wrap: wrap;">
+            <h1 class="logo">
+                <span class="logo-icon">💿</span>
+                <span class="logo-text">Dupalicious</span>
+            </h1>
+            <div class="header-mode-selector" style="display: flex; gap: 12px; align-items: center;">
+                <select id="mode-select" class="select-mode" style="width: auto; min-width: 260px; padding: 6px 12px; margin: 0; background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--text-primary); border-radius: var(--radius-sm); font-size: 0.85rem; font-weight: 500; cursor: pointer;" onchange="handleModeChange()">
+                    <option value="empty_folders">Mode 0: Find Empty and Small Folders</option>
+                    <option value="name">Mode 1: Find Duplicate Folders (By Name)</option>
+                    <option value="content">Mode 2: Different Names, Same Content (By Size/Files)</option>
+                    <option value="fuzzy_content">Mode 3: Different Names, Similar Content (By File Overlap)</option>
+                    <option value="mac_compare">Mode 4: Compare External Drive to Mac (Downloads & Desktop)</option>
+                    <option value="compilation_compare">Mode 5: Complete Compilation (X31 vs Mac Downloads/Desktop)</option>
+                    <option value="local_only">Mode 6: Find Duplicate Folders (On Local Machine Only)</option>
+                    <option value="remix_service">Mode 7: Move Folders to Remix Service Folder</option>
+                </select>
+                <div class="mode-target-group hidden" id="mode-1-targets" style="display: flex; gap: 10px; align-items: center;">
+                    <span style="font-size: 0.75rem; color: var(--text-muted);">Scope:</span>
+                    <label class="setting-checkbox-label" style="display: flex; align-items: center; gap: 4px; font-size: 0.75rem; cursor: pointer; color: var(--text-secondary); white-space: nowrap;">
+                        <input type="radio" name="mode-1-scope" value="volume" checked onchange="handleMode1ScopeChange()" /> Volume
+                    </label>
+                    <label class="setting-checkbox-label" style="display: flex; align-items: center; gap: 4px; font-size: 0.75rem; cursor: pointer; color: var(--text-secondary); white-space: nowrap;">
+                        <input type="radio" name="mode-1-scope" value="local" onchange="handleMode1ScopeChange()" /> Local
+                    </label>
+                    <label class="setting-checkbox-label" style="display: flex; align-items: center; gap: 4px; font-size: 0.75rem; cursor: pointer; color: var(--text-secondary); white-space: nowrap;">
+                        <input type="radio" name="mode-1-scope" value="both" onchange="handleMode1ScopeChange()" /> Both
+                    </label>
+                </div>
+            </div>
+        </div>
+        <div class="header-right" style="display: flex; gap: var(--space-sm); align-items: center;">
+            <button id="btn-restore-results" class="btn btn-ghost" onclick="loadResults()">
+                🔄 Restore Last Results
+            </button>
+            <button id="btn-quick-scan" class="btn btn-primary" onclick="openScanConfig('quick')">
+                <span class="btn-icon">⚡</span> Quick Scan
+            </button>
+            <button id="btn-deep-scan" class="btn btn-secondary" onclick="openScanConfig('deep')">
+                <span class="btn-icon">🔬</span> Deep Scan
+            </button>
+            <button id="btn-stop-scan" class="btn btn-delete hidden" onclick="confirmCancelScan()">
+                <span class="btn-icon">🛑</span> Stop Scan
+            </button>
+        </div>
+    </header>
+
+    <!-- Scanning Progress Dashboard -->
+    <div id="progress-container" class="progress-container hidden">
+        <div class="scan-dashboard">
+            <div class="scan-dashboard-top">
+                <div class="scan-status-left">
+                    <div class="scan-pulse-dot"></div>
+                    <span class="scan-status-label">Scanning</span>
+                </div>
+                <div class="scan-status-center" id="progress-text">Initializing...</div>
+                <div class="scan-status-right">
+                    <span id="progress-pct" class="scan-pct">0%</span>
+                </div>
+            </div>
+            <div class="scan-progress-track">
+                <div id="progress-fill" class="scan-progress-fill"></div>
+            </div>
+            <div class="scan-dashboard-bottom">
+                <div class="scan-timer">
+                    <span class="scan-timer-icon">⏱️</span>
+                    <span>Elapsed: <strong id="scan-elapsed">0:00</strong></span>
+                    <span class="scan-timer-sep">|</span>
+                    <span>Remaining: <strong id="scan-remaining">calculating...</strong></span>
+                </div>
+                <a href="https://www.djdoollee.com" target="_blank" class="scan-branding">
+                    brought to you by <strong>www.djdoollee.com</strong>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Cards -->
+    <div id="summary-section" class="summary-section hidden">
+        <div class="summary-cards">
+            <div class="card summary-card">
+                <div class="card-icon">📁</div>
+                <div class="card-value" id="stat-folders">—</div>
+                <div class="card-label">Folders Scanned</div>
+            </div>
+            <div class="card summary-card">
+                <div class="card-icon" id="stat-groups-icon">🔍</div>
+                <div class="card-value" id="stat-groups">—</div>
+                <div class="card-label" id="stat-groups-label">Duplicate Groups</div>
+            </div>
+            <div class="card summary-card accent-green" id="card-recoverable" onclick="handleRecoverableCardClick()" style="cursor: pointer;">
+                <div class="card-icon" id="stat-recoverable-icon">💾</div>
+                <div class="card-value" id="stat-recoverable">—</div>
+                <div class="card-label" id="stat-recoverable-label">Recoverable Space</div>
+            </div>
+            <div class="card summary-card">
+                <div class="card-icon">⏱️</div>
+                <div class="card-value" id="stat-duration">—</div>
+                <div class="card-label">Scan Duration</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters & Search -->
+    <div id="filters-section" class="filters-section hidden">
+        <div class="filters-bar">
+            <div class="filter-group">
+                <label>Confidence</label>
+                <div class="filter-pills">
+                    <button class="pill active" data-filter="all" onclick="setFilter('all')">All</button>
+                    <button class="pill" data-filter="95" onclick="setFilter(95)">🟢 95%+</button>
+                    <button class="pill" data-filter="80" onclick="setFilter(80)">🟡 80%+</button>
+                    <button class="pill" data-filter="60" onclick="setFilter(60)">🟠 60%+</button>
+                    <button class="pill" data-filter="30" onclick="setFilter(30)">🔴 30%+</button>
+                    <button class="pill" data-filter="missing_on_archive" onclick="setFilter('missing_on_archive')">💻 Missing in Archive (Exists on Mac)</button>
+                    <button class="pill" data-filter="missing_on_local" onclick="setFilter('missing_on_local')">💾 Missing on Mac (Exists in Archive)</button>
+                </div>
+            </div>
+            <div class="filter-group">
+                <label>Sort</label>
+                <select id="sort-select" class="select-sort" onchange="applySort()">
+                    <option value="size_desc" selected>Size (Largest → Smallest)</option>
+                    <option value="size_asc">Size (Smallest → Largest)</option>
+                    <option value="confidence_desc">Confidence (High → Low)</option>
+                    <option value="confidence_asc">Confidence (Low → High)</option>
+                    <option value="name_asc">Folder Name (A → Z)</option>
+                    <option value="name_desc">Folder Name (Z → A)</option>
+                </select>
+            </div>
+            <div class="search-group">
+                <input type="text" id="search-input" class="input-search" placeholder="Search folder names..." oninput="debounceSearch()" />
+            </div>
+            <div class="bulk-actions-group" style="gap: var(--space-sm); align-items: center;">
+                <select id="bulk-select-confidence" class="select-sort" style="width: auto; height: 36px; line-height: 1;" onchange="selectByConfidence(this.value)">
+                    <option value="" disabled selected>🎯 Select all matches...</option>
+                    <option value="100">100% matches only</option>
+                    <option value="95">95%+ matches</option>
+                    <option value="80">80%+ matches</option>
+                    <option value="60">60%+ matches</option>
+                    <option value="30">30%+ matches</option>
+                    <option value="all">Any Match (All)</option>
+                    <option value="none">Deselect All</option>
+                </select>
+                <button id="btn-bulk-delete" class="btn btn-danger" disabled style="height: 36px;" onclick="confirmBulkDelete()">
+                    🗑️ Delete Selected B Copies (<span id="bulk-delete-count">0</span>)
+                </button>
+            </div>
+        </div>
+        <div class="results-count">
+            Showing <strong id="showing-count">0</strong> duplicate groups
+        </div>
+    </div>
+
+    <!-- Results List -->
+    <main id="results-section" class="results-section">
+        <!-- Empty state -->
+        <div id="empty-state" class="empty-state">
+            <div class="empty-icon">🎵</div>
+            <h2>Ready to find duplicates</h2>
+            <p>Click <strong>Quick Scan</strong> to scan your music library for duplicate folders.<br>
+            Quick Scan compares folder names and file sizes. Deep Scan adds MD5 hash verification.</p>
+        </div>
+
+        <!-- Results will be rendered here -->
+        <div id="groups-list" class="groups-list"></div>
+    </main>
+
+    <!-- Toast notification -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Delete Confirmation Modal -->
+    <div id="delete-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <span class="modal-icon">🗑️</span>
+                <h2>Move to Trash?</h2>
+            </div>
+            <div class="modal-body">
+                <p>You are about to move this folder to Trash:</p>
+                <div class="modal-folder-info">
+                    <div class="modal-folder-name" id="delete-folder-name"></div>
+                    <div class="modal-folder-path" id="delete-folder-path"></div>
+                    <div id="delete-folder-location" style="margin-top: var(--space-xs); font-size: 0.8rem; font-weight: bold; display: flex; align-items: center; gap: 4px;"></div>
+                </div>
+                <p class="modal-note">
+                    <span class="modal-note-icon">ℹ️</span>
+                    This moves the folder to your Trash — you can recover it from Trash if you change your mind.
+                </p>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" onclick="closeDeleteModal()">Cancel</button>
+                <button class="btn btn-danger" id="delete-confirm-btn">Move to Trash</button>
+            </div>
+        </div>
+    </div>
+    <!-- Bulk Delete Warning Modal -->
+    <div id="bulk-delete-modal" class="modal-overlay hidden">
+        <div class="modal-card warning-card">
+            <div class="modal-header warning">
+                <span class="modal-icon">⚠️</span>
+                <h2>Warning: Bulk Deletion</h2>
+            </div>
+            <div class="modal-body">
+                <p class="warning-text" style="color: var(--conf-red); margin-bottom: 12px;"><strong>NOT RECOMMENDED:</strong> You are about to bulk-delete multiple folders. Although the name and size checks indicate they are likely duplicates, we strongly recommend manually reviewing folders with lower confidence or unique files before deleting.</p>
+                <p>Are you sure you want to move all <strong id="bulk-modal-count">0</strong> selected folders to the Trash?</p>
+                
+                <div id="bulk-delete-list-wrapper" style="margin-top: 12px; margin-bottom: 12px;">
+                    <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: bold; margin-bottom: 4px; text-align: left;">Folders to delete:</div>
+                    <ul id="bulk-delete-files-list" style="max-height: 150px; overflow-y: auto; padding-left: 15px; font-size: 0.8rem; line-height: 1.4; color: var(--text-primary); font-family: var(--font-mono); text-align: left; background: var(--bg-body); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-sm) var(--space-md); list-style-type: none; margin: 0;">
+                    </ul>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" onclick="closeBulkDeleteModal()">Cancel</button>
+                <button class="btn btn-danger" id="bulk-delete-confirm-btn" onclick="handleBulkDeleteClick()">Yes, Delete Checked</button>
+            </div>
+        </div>
+    </div>
+    <!-- Complete Compilation Confirmation Modal -->
+    <div id="compilation-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header" style="border-bottom: 1px solid var(--accent-primary-glow);">
+                <span class="modal-icon">💿</span>
+                <h2>Complete Compilation?</h2>
+            </div>
+            <div class="modal-body">
+                <p>You are about to copy missing files from the Mac copy to your external <strong>X31</strong> drive:</p>
+                <div class="modal-folder-info" style="margin-top: 10px; margin-bottom: 15px;">
+                    <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: bold; margin-bottom: 2px;">Files to copy:</div>
+                    <ul id="compilation-files-list" style="max-height: 150px; overflow-y: auto; padding-left: 15px; font-size: 0.8rem; line-height: 1.4; color: var(--text-primary); font-family: var(--font-mono); text-align: left;">
+                    </ul>
+                </div>
+                <p class="modal-note">
+                    <span class="modal-note-icon">ℹ️</span>
+                    This will copy the files using standard backup procedures. The original files on your Mac will not be deleted.
+                </p>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" onclick="closeCompilationModal()">Cancel</button>
+                <button class="btn btn-primary" id="compilation-confirm-btn">Yes, Copy Files</button>
+            </div>
+        </div>
+    </div>
+    <!-- Post-Compilation Success Modal -->
+    <div id="compilation-success-modal" class="modal-overlay hidden">
+        <div class="modal-card" style="border: 1px solid var(--conf-green);">
+            <div class="modal-header" style="border-bottom: 1px solid rgba(46, 204, 113, 0.2);">
+                <span class="modal-icon">🎉</span>
+                <h2>Compilation Completed!</h2>
+            </div>
+            <div class="modal-body">
+                <div class="success-match-indicator" style="display: flex; align-items: center; justify-content: space-between; background: rgba(46, 204, 113, 0.08); padding: var(--space-md); border-radius: var(--radius-md); border: 1px solid rgba(46, 204, 113, 0.2); margin-bottom: 15px;">
+                    <div style="text-align: left;">
+                        <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: bold;">New Status</div>
+                        <div style="font-size: 1.1rem; font-weight: bold; color: var(--conf-green);" id="success-match-percentage">Match Confidence: 100%</div>
+                    </div>
+                    <div style="font-size: 1.5rem;">💿 ➔ 💽</div>
+                </div>
+                
+                <p>The missing files have been successfully copied to your external <strong>X31</strong> drive:</p>
+                <div class="modal-folder-info" style="margin-top: 10px; margin-bottom: 15px;">
+                    <div style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); font-weight: bold; margin-bottom: 2px;">Copied Files:</div>
+                    <ul id="success-copied-files-list" style="max-height: 120px; overflow-y: auto; padding-left: 15px; font-size: 0.8rem; line-height: 1.4; color: var(--text-primary); font-family: var(--font-mono); text-align: left;">
+                    </ul>
+                </div>
+
+                <p style="margin-bottom: 12px; font-weight: 500;">Would you like to move the copy on your Mac (Folder B) to the Trash now?</p>
+                
+                <p class="modal-note" style="margin-bottom: 0;">
+                    <span class="modal-note-icon">🗑️</span>
+                    Moving the Mac copy to Trash will reclaim space on your local drive since the external copy is now complete.
+                </p>
+            </div>
+            <div class="modal-actions" style="margin-top: var(--space-lg);">
+                <button class="btn btn-ghost" onclick="closeCompilationSuccessModal()">Keep Both Copies</button>
+                <button class="btn btn-danger" id="post-compilation-delete-btn">🗑️ Move Mac Copy to Trash</button>
+            </div>
+        </div>
+    </div>
+    <!-- Scan Configuration Modal -->
+    <div id="scan-config-modal" class="modal-overlay hidden">
+        <div class="modal-card" style="max-width: 600px; width: 90%;">
+            <div class="modal-header" style="border-bottom: 1px solid var(--accent-primary-glow); padding-bottom: 12px; margin-bottom: 16px;">
+                <span class="modal-icon" id="scan-config-icon">⚡</span>
+                <h2 id="scan-config-title">Configure Quick Scan</h2>
+            </div>
+            <div class="modal-body" style="display: flex; flex-direction: column; gap: var(--space-md); text-align: left;">
+
+
+                <!-- Unified Source Selection -->
+                <div class="setting-item" style="display: flex; flex-direction: column; gap: 10px;">
+                    <label style="font-weight: 600; font-size: 0.9rem;">Select Sources to Scan</label>
+                    <div style="border: 1px solid var(--border); padding: var(--space-md); border-radius: var(--radius-md); background: rgba(255, 255, 255, 0.02); display: flex; flex-direction: column; gap: var(--space-md);">
+                        <!-- Volume Source -->
+                        <div style="display: flex; flex-direction: column; gap: 6px;">
+                            <label class="setting-checkbox-label" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; font-weight: 600;">
+                                <input type="checkbox" id="check-volume" onchange="toggleVolumePathInput(this)" /> 🗄️ Archive / USB Volume
+                            </label>
+                            <input type="text" id="archive-path" value="/Volumes/X31" placeholder="/Volumes/X31" class="input-path hidden" style="width: 100%; max-width: none; margin-left: 26px;" />
+                        </div>
+
+                        <div style="border-top: 1px solid rgba(255,255,255,0.06);"></div>
+
+                        <!-- Local Sources -->
+                        <div style="display: flex; flex-direction: column; gap: 8px;">
+                            <label style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">💻 Local Machine Folders</label>
+                            <div style="display: flex; flex-direction: column; gap: 6px; padding-left: 4px;">
+                                <label class="setting-checkbox-label" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer;">
+                                    <input type="checkbox" id="check-downloads" /> Downloads (~/Downloads)
+                                </label>
+                                <label class="setting-checkbox-label" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer;">
+                                    <input type="checkbox" id="check-desktop" /> Desktop (~/Desktop)
+                                </label>
+                                <label class="setting-checkbox-label" style="display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer;">
+                                    <input type="checkbox" id="check-custom" onchange="toggleCustomPathInput(this)" /> Custom Folder
+                                </label>
+                                <input type="text" id="custom-computer-path" placeholder="/Users/username/Music" class="input-path hidden" style="width: 100%; max-width: none; margin-left: 26px;" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-actions" style="margin-top: var(--space-lg); border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: var(--space-md); justify-content: flex-end; gap: var(--space-sm);">
+                <button class="btn btn-ghost" onclick="closeScanConfig()">Cancel</button>
+                <button id="btn-submit-scan" class="btn btn-primary" onclick="submitScan()">🚀 Start Scan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stop Scan Confirmation Modal -->
+    <div id="cancel-scan-modal" class="modal-overlay hidden">
+        <div class="modal-card warning-card">
+            <div class="modal-header warning">
+                <span class="modal-icon">🛑</span>
+                <h2>Stop Scan?</h2>
+            </div>
+            <div class="modal-body">
+                <p>Are you sure you want to abort the current scan operation?</p>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" onclick="closeCancelScanModal()">Continue Scan</button>
+                <button class="btn btn-danger" onclick="executeCancelScan()">🛑 Stop Scan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Non-Remix Folder Inspector Modal -->
+    <div id="non-remix-inspector-modal" class="modal-overlay hidden">
+        <div class="modal-card inspector-modal-card">
+            <div class="modal-header">
+                <span class="modal-icon">🔍</span>
+                <div style="flex-grow: 1;">
+                    <h2 style="margin: 0;">Non-Remix Folders Inspector</h2>
+                    <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: var(--text-muted);">Browse, search, and batch organize folders that did not match any remix service patterns.</p>
+                </div>
+                <button class="btn btn-ghost" onclick="closeNonRemixInspector()" style="padding: var(--space-xs); font-size: 1.2rem; border-radius: 50%; min-width: 36px; height: 36px; line-height: 1;">✕</button>
+            </div>
+            
+            <div class="inspector-filter-bar">
+                <div class="search-group" style="flex-grow: 1;">
+                    <input type="text" id="inspector-search" class="input-search" placeholder="Search folder names or paths..." oninput="handleInspectorSearch()" style="width: 100%; max-width: none;" />
+                </div>
+            </div>
+
+            <div class="inspector-layout">
+                <!-- Sidebar Filters -->
+                <div class="inspector-sidebar">
+                    <h3>Filter by Scope</h3>
+                    <div class="sidebar-links" id="inspector-scope-filters">
+                        <button class="sidebar-btn active" data-scope="all" onclick="setInspectorScope('all')">🌐 All Scoped Folders</button>
+                        <button class="sidebar-btn" data-scope="volumes" onclick="setInspectorScope('volumes')">💾 External Drive (/Volumes)</button>
+                        <button class="sidebar-btn" data-scope="downloads" onclick="setInspectorScope('downloads')">💻 Downloads Folder</button>
+                        <button class="sidebar-btn" data-scope="desktop" onclick="setInspectorScope('desktop')">🖥️ Desktop Folder</button>
+                    </div>
+                </div>
+
+                <!-- Main Content Pane -->
+                <div class="inspector-main">
+                    <!-- Batch Action Bar -->
+                    <div class="batch-action-bar">
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.85rem; color: var(--text-secondary); font-weight: 500;">
+                            <input type="checkbox" id="inspector-select-all" onchange="toggleInspectorSelectAll(this)" />
+                            Select All
+                        </label>
+                        <div class="col-spacer"></div>
+                        <div class="batch-inputs" style="display: flex; gap: var(--space-xs); align-items: center;">
+                            <span style="font-size: 0.8rem; color: var(--text-muted);">Move Selected to:</span>
+                            <input type="text" id="inspector-batch-dest" placeholder="e.g. /Volumes/X31/_Hold/Non-Remix" class="input-path" style="width: 250px; margin: 0; padding: 4px 8px; font-size: 0.8rem;" />
+                            <button class="btn btn-ghost btn-sm" onclick="browseDestinationFolder()" title="Browse folders using Finder" style="padding: 4px 8px; font-size: 0.75rem;">📂 Browse</button>
+                            <button id="btn-inspector-batch-move" class="btn btn-primary btn-sm" onclick="executeInspectorBatchMove()" disabled>📦 Move Selected</button>
+                        </div>
+                    </div>
+
+                    <!-- Scrollable List -->
+                    <div class="inspector-list-wrapper">
+                        <ul class="inspector-list" id="inspector-folder-list">
+                            <!-- Items populated dynamically by JS -->
+                        </ul>
+                    </div>
+
+                    <!-- Footer / Pagination -->
+                    <div class="inspector-footer">
+                        <span id="inspector-pagination-info" style="font-size: 0.8rem; color: var(--text-muted);">Showing 0-0 of 0 folders</span>
+                        <div class="col-spacer"></div>
+                        <div style="display: flex; gap: var(--space-xs);">
+                            <button id="btn-inspector-prev" class="btn btn-ghost btn-sm" onclick="changeInspectorPage(-1)" disabled>◀ Previous</button>
+                            <button id="btn-inspector-next" class="btn btn-ghost btn-sm" onclick="changeInspectorPage(1)" disabled>Next ▶</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js?v={{ cache_bust }}"></script>
+</body>
+</html>
